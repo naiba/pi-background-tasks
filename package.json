@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/naiba/pi-durable-background-tasks.git"
+    "url": "git+https://github.com/naiba/pi-background-tasks.git"
   },
   "exports": {
     ".": {

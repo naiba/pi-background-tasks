@@ -15,14 +15,14 @@ concurrency:
 jobs:
   # Run the shared Test workflow on this exact tag before granting publish access.
   test:
-    if: github.repository == 'naiba/pi-durable-background-tasks'
+    if: github.repository == 'naiba/pi-background-tasks'
     uses: ./.github/workflows/test.yml
     permissions:
       contents: read
 
   publish:
     needs: test
-    if: github.repository == 'naiba/pi-durable-background-tasks'
+    if: github.repository == 'naiba/pi-background-tasks'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

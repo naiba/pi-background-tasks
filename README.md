@@ -1,4 +1,4 @@
-# Pi Durable Background Tasks
+# Pi Background Tasks
 
 Supervised background shell commands for Pi Coding Agent and Pi Durable. Both adapters share one independent process core. No delegated agents, model configuration, or implicit model calls.
 
@@ -7,6 +7,8 @@ Supervised background shell commands for Pi Coding Agent and Pi Durable. Both ad
 ```sh
 bun add @naiba/pi-durable-background-tasks
 ```
+
+The repository was renamed from `pi-durable-background-tasks`; the npm package keeps its original name.
 
 Available on [npm](https://www.npmjs.com/package/@naiba/pi-durable-background-tasks), with GitHub Actions Trusted Publishing and provenance. Node.js 22+ is required; Bun loads the TypeScript source exports, while Node loads the compiled JavaScript.
 
@@ -91,7 +93,7 @@ Tests exercise real Linux processes rather than mocked cancellation. The build i
 Releases use `.github/workflows/publish.yml` on pushed `v*` tags, with npm Trusted Publishing (OIDC); no npm token secret is required. Configure this package's GitHub Actions trusted publisher on npm:
 
 - Organization or user: `naiba`
-- Repository: `pi-durable-background-tasks`
+- Repository: `pi-background-tasks`
 - Workflow filename: `publish.yml`
 - Environment: leave empty (the workflow does not declare an environment)
 
