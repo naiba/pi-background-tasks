@@ -1,6 +1,7 @@
 import {spawn, type ChildProcessWithoutNullStreams} from "node:child_process";
 import {mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync} from "node:fs";
 import {open} from "node:fs/promises";
+import {constants} from "node:fs";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createHash} from "node:crypto";
@@ -12,6 +13,21 @@ export type BackgroundTask = {
  createdAt:string; updatedAt:string; exitCode?:number|null; error?:string;
 };
 type Owned = {child:ChildProcessWithoutNullStreams; done:Promise<void>};
+/** Host-only execution policy. Never persisted and never part of request identity:
+ * records keep the requested command so hosts need not parse a wrapper back out. */
+export type HostLaunch = {
+ /** Complete argv; defaults to ["/bin/sh","-c",command]. */
+ argv?:string[];
+ /** Exact environment for the command. Sent over the supervisor pipe, never argv. */
+ env?:Record<string,string>;
+ /** Command umask; the supervisor itself keeps 0o077 for private logs. */
+ umask?:number;
+};
+function validLaunch(launch:HostLaunch){
+ if(launch.argv!==undefined&&(!Array.isArray(launch.argv)||!launch.argv.length||launch.argv.some(value=>typeof value!=="string"||value.includes("\0"))))return false;
+ if(launch.env!==undefined&&(typeof launch.env!=="object"||Object.entries(launch.env).some(([key,value])=>!/^[^=\0]+$/.test(key)||typeof value!=="string"||value.includes("\0"))))return false;
+ return launch.umask===undefined||Number.isInteger(launch.umask)&&launch.umask>=0&&launch.umask<=0o777;
+}
 export class BackgroundTasks {
  private records = new Map<string,BackgroundTask>();
  private owned = new Map<string,Owned>();
@@ -39,9 +55,10 @@ export class BackgroundTasks {
   writeFileSync(path+".pending",JSON.stringify(task),{mode:0o600});renameSync(path+".pending",path);
   for(const listener of this.listeners){try{listener();}catch{/* Observers cannot break process cleanup. */}}
  }
- start(input:{requestId:string;command:string;cwd:string;name?:string}){
+ start(input:{requestId:string;command:string;cwd:string;name?:string},launch:HostLaunch={}){
   if(this.closed)throw new Error("Background task service is closed");
   if(!input.requestId || !input.command.trim())throw new Error("requestId and command are required");
+  if(!validLaunch(launch))throw new Error("Invalid host launch");
   const id=createHash("sha256").update(input.requestId).digest("hex");
   const cwd=resolve(input.cwd),name=input.name||input.command.slice(0,100);
   const existing=this.records.get(id);
@@ -69,14 +86,26 @@ export class BackgroundTasks {
    try{if(!settled)this.update(task,{status:"unknown",error:diagnostic||"Supervisor exited without confirming cleanup"});}
    finally{this.owned.delete(id);finish();for(const listener of this.listeners){try{listener();}catch{}}}
   });
-  child.stdin.write(JSON.stringify({command:task.command,cwd,log:join(this.directory,id+".log")})+"\n");
+  child.stdin.write(JSON.stringify({argv:launch.argv??["/bin/sh","-c",task.command],...(launch.env?{env:launch.env}:{}),...(launch.umask!==undefined?{umask:launch.umask}:{}),cwd,log:join(this.directory,id+".log")})+"\n");
   return {...task};
  }
  async output(id:string,offset=0,limit=32768){
-  this.get(id);
+  const task=this.get(id);
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>65536)throw new Error("Invalid output bounds");
-  let file;try{file=await open(join(this.directory,id+".log"),"r");}catch(error){if((error as NodeJS.ErrnoException).code==="ENOENT")return {text:"",nextOffset:offset};throw error;}
-  try{const buffer=Buffer.alloc(limit);const {bytesRead}=await file.read(buffer,0,limit,offset);return {text:buffer.subarray(0,bytesRead).toString("utf8"),nextOffset:offset+bytesRead};}finally{await file.close();}
+  let file;
+  try{file=await openLog(this.directory,id+".log");}catch(error){
+   // Only a task that has not started yet may lack its log. Elsewhere a missing
+   // log is lost evidence, not an empty result a caller could treat as complete.
+   if((error as NodeJS.ErrnoException).code==="ENOENT"&&task.status==="starting")return {text:"",nextOffset:offset};
+   if((error as NodeJS.ErrnoException).code==="ENOENT")throw new Error("Background output is unavailable");
+   throw error;
+  }
+  try{
+   const stat=await file.stat();if(!stat.isFile())throw new Error("Background output is not a regular file");
+   const buffer=Buffer.alloc(limit);const {bytesRead}=await file.read(buffer,0,limit,offset);
+   const end=utf8Boundary(buffer,bytesRead);
+   return {text:buffer.subarray(0,end).toString("utf8"),nextOffset:offset+end};
+  }finally{await file.close();}
  }
  async wait(id:string,timeoutMs:number,signal?:AbortSignal){
   this.get(id);
@@ -97,4 +126,31 @@ export class BackgroundTasks {
   this.update(task,{status:"stopping"});owner.child.stdin.end();await owner.done;return this.get(id);
  }
  async close(){this.closed=true;await Promise.all([...this.owned.keys()].map(id=>this.stop(id)));}
+}
+
+// Independent byte windows used to split multi-byte characters into U+FFFD.
+// Stop before a trailing incomplete sequence; a window too narrow for one
+// character still returns its bytes so paging always makes progress.
+function utf8Boundary(buffer:Buffer,length:number){
+ let lead=length-1;
+ while(lead>=0&&(buffer[lead]!&0xc0)===0x80)lead--;
+ if(lead<0)return length;
+ const byte=buffer[lead]!;
+ const width=byte>=0xf0?4:byte>=0xe0?3:byte>=0xc0?2:1;
+ const end=length-lead<width?lead:length;
+ return end>0?end:length;
+}
+
+// Open from an anchored root descriptor with O_NOFOLLOW on every component:
+// a swapped log or ancestor symlink must not redirect reads to other files.
+async function openLog(directory:string,name:string){
+ let parent=await open("/",constants.O_RDONLY|constants.O_DIRECTORY);
+ try{
+  for(const component of resolve(directory).split("/").filter(Boolean)){
+   const next=await open(`/proc/self/fd/${parent.fd}/${component}`,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+   try{await parent.close();}catch(error){await next.close().catch(()=>{});throw error;}
+   parent=next;
+  }
+  return await open(`/proc/self/fd/${parent.fd}/${name}`,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+ }finally{await parent.close().catch(()=>{});}
 }

@@ -58,6 +58,8 @@ Wait requires `timeout_ms` between 1 and 600000. Observation timeout/cancellatio
 
 The core API works without creating a model session. `start` requires a stable `requestId`; repeats return the original record and mismatching arguments are rejected. Recovered records never automatically relaunch a command. Use one service instance per directory and one writer process; concurrent writers are not supported.
 
+Hosts that must run commands under another identity pass a second, host-only argument: `start(input, {argv, env, umask})`. `argv` is the complete command line (default `["/bin/sh", "-c", command]`), `env` replaces the inherited environment exactly, and `umask` applies to the command only. These values reach the supervisor over its private pipe; they are never persisted, never placed in argv by the package, and never part of request identity. Records and tool results keep the requested `command`. The model-facing tools cannot set them.
+
 ## Process ownership
 
 Each command has a Linux Python subreaper supervisor. A private stdin pipe ties ownership to the host: explicit stop or host pipe loss (including host SIGKILL) initiates cleanup. The supervisor reaps descendants, including ordinary double-fork/setsid escapes. TERM gets a grace interval before KILL; pidfd signalling avoids signalling a recycled PID. Even normal shell completion cleans up descendants before publishing a settled result.
@@ -66,13 +68,13 @@ This is **lifecycle management, not an OS security sandbox**. Privileged or host
 
 Records and logs survive reopening; live process continuity across host restart is deliberately not promised. Recovered active records become `unknown`. No automatic model wakeup or replay occurs. Hosts choose how to consume lifecycle events and display unknown execution ownership.
 
-Output reads are bounded to 64 KiB, with byte offsets. Logs are retained without automatic deletion; configure filesystem quotas at the host level. Commands run with inherited environment and host permissions. Do not expose this service directly to untrusted clients; isolate task directories by session and authorize every tool/HTTP action.
+Output reads are bounded to 64 KiB, with byte offsets. Each window ends on a UTF-8 character boundary, so consecutive pages concatenate to the original text. A missing log is an error, not empty output, except before a command has started. The log is opened through the task directory without following symlinks and must be a regular file. Logs are retained without automatic deletion; configure filesystem quotas at the host level. Commands run with the inherited environment and host permissions unless the host supplies a launch. Do not expose this service directly to untrusted clients; isolate task directories by session and authorize every tool/HTTP action.
 
 ## CloudCode integration
 
 [CloudCode](https://github.com/naiba/cloudcode) consumes this npm package for Pi sessions. It provides a collapsed background-activity panel, on-demand logs, explicit stop controls, native Pi approval, and protection against releasing/deleting sessions with active commands. Closing a browser is not host shutdown and does not stop commands.
 
-CloudCode uses the native `./coding-agent` adapter, retaining its host-specific approval, completion delivery and strict log-evidence checks. The package itself has no Web UI and does not automatically resume a model when a command completes. Claude Code and Codex continue to use their own native executors.
+CloudCode uses the native `./coding-agent` adapter with its own approval and completion delivery, and the host launch to run office-role commands as their Unix account. The package itself has no Web UI and does not automatically resume a model when a command completes. Claude Code and Codex continue to use their own native executors.
 
 ## Development
 

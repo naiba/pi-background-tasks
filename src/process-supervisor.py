@@ -75,7 +75,11 @@ def main():
     process = None
     try:
         with open(config["log"], "ab", buffering=0) as output:
-            process = subprocess.Popen(["/bin/sh", "-c", config["command"]], cwd=config["cwd"],
+            # Host launch details arrive over this pipe only: env values never
+            # appear in argv (/proc/<pid>/cmdline) or in persisted task records.
+            argv = config.get("argv") or ["/bin/sh", "-c", config["command"]]
+            process = subprocess.Popen(argv, cwd=config["cwd"], env=config.get("env"),
+                umask=config.get("umask", -1),
                 stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True)
             print(json.dumps({"event": "started", "pid": process.pid}), flush=True)
             while process.poll() is None and not stopped:
