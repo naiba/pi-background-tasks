@@ -46,7 +46,7 @@ jobs:
           node --input-type=module <<'JS'
           import { readFileSync } from 'node:fs';
           const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
-          if (name !== '@naiba/pi-durable-background-tasks' ||
+          if (name !== '@naiba/pi-background-tasks' ||
               !/^\d+\.\d+\.\d+$/.test(version) ||
               process.env.RELEASE_TAG !== `v${version}`) {
             throw new Error('Stable release tag must exactly match package.json: v<version>');
@@ -54,9 +54,27 @@ jobs:
           JS
       - name: Ensure OIDC-capable npm
         run: npm install --global npm@11
-      - run: bun install --frozen-lockfile
-      - run: bun run build
+      # npm only offers Trusted Publishing for packages that already exist, so a
+      # new package name is published once with a token before its tag is pushed.
+      # A version that is already on npm is immutable; skip instead of failing.
+      - name: Check whether this version is already published
+        id: published
+        run: |
+          version=$(node -p "require('./package.json').version")
+          name=$(node -p "require('./package.json').name")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; skipping publish"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.published.outputs.exists != 'true'
+        run: bun install --frozen-lockfile
+      - if: steps.published.outputs.exists != 'true'
+        run: bun run build
       - name: Inspect package contents
+        if: steps.published.outputs.exists != 'true'
         run: npm pack --dry-run
       - name: Publish with npm Trusted Publishing
+        if: steps.published.outputs.exists != 'true'
         run: npm publish --access public --provenance

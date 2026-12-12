@@ -1,6 +1,6 @@
 {
-  "name": "@naiba/pi-durable-background-tasks",
-  "version": "0.4.0",
+  "name": "@naiba/pi-background-tasks",
+  "version": "0.5.0",
   "description": "Background shell tools for Pi Coding Agent and Pi Durable; no model delegation",
   "type": "module",
   "license": "MIT",

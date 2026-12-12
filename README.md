@@ -5,12 +5,12 @@ Supervised background shell commands for Pi Coding Agent and Pi Durable. Both ad
 **Initial development version. Linux only; requires Python 3.9+ and Linux pidfd support.**
 
 ```sh
-bun add @naiba/pi-durable-background-tasks
+bun add @naiba/pi-background-tasks
 ```
 
-The repository was renamed from `pi-durable-background-tasks`; the npm package keeps its original name.
+Renamed from `@naiba/pi-durable-background-tasks` in 0.5.0; the old package is deprecated and receives no further releases.
 
-Available on [npm](https://www.npmjs.com/package/@naiba/pi-durable-background-tasks), with GitHub Actions Trusted Publishing and provenance. Node.js 22+ is required; Bun loads the TypeScript source exports, while Node loads the compiled JavaScript.
+Available on [npm](https://www.npmjs.com/package/@naiba/pi-background-tasks), with GitHub Actions Trusted Publishing and provenance. Node.js 22+ is required; Bun loads the TypeScript source exports, while Node loads the compiled JavaScript.
 
 The host installs the appropriate adapter and owns its lifecycle. This is not an auto-discovered CLI plugin. It does not manage Claude Code or Codex background tasks. All host peer dependencies are optional: importing the core loads neither Pi runtime; importing `./coding-agent` does not load Durable.
 
@@ -19,8 +19,8 @@ The host installs the appropriate adapter and owns its lifecycle. This is not an
 For native Pi, install `@earendil-works/pi-coding-agent` (1.5+) and `typebox` (1.4.4+), then add the factory to your `DefaultResourceLoader`:
 
 ```ts
-import {BackgroundTasks} from "@naiba/pi-durable-background-tasks";
-import {backgroundTasksExtension} from "@naiba/pi-durable-background-tasks/coding-agent";
+import {BackgroundTasks} from "@naiba/pi-background-tasks";
+import {backgroundTasksExtension} from "@naiba/pi-background-tasks/coding-agent";
 
 const tasks = new BackgroundTasks("/persistent/session/background");
 const extension = backgroundTasksExtension(tasks, "/workspace", {
@@ -34,8 +34,8 @@ const extension = backgroundTasksExtension(tasks, "/workspace", {
 For Durable, install `@earendil-works/pi-durable`, `@earendil-works/pi-ai` (1.2+) and `typebox` (1.4.4+). The existing `./pi` entry point remains unchanged:
 
 ```ts
-import {BackgroundTasks} from "@naiba/pi-durable-background-tasks";
-import {backgroundTasksExtension} from "@naiba/pi-durable-background-tasks/pi";
+import {BackgroundTasks} from "@naiba/pi-background-tasks";
+import {backgroundTasksExtension} from "@naiba/pi-background-tasks/pi";
 
 // `registry` is your host's Pi Durable registry.
 const tasks = new BackgroundTasks("/persistent/session/background");
